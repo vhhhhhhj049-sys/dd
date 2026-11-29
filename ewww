@@ -1,0 +1,986 @@
+--!strict
+-- =========================================================
+--  VENICE / UNIVERSAL  v1.2.0
+--  Menu de executor. Independente de jogo. Mobile-first.
+--  Fab abre  ·  END panic  ·  Pad de voo: segure os botões
+-- =========================================================
+
+local Players, Tween, UIS = game:GetService("Players"), game:GetService("TweenService"), game:GetService("UserInputService")
+local RunService, Lighting, VU = game:GetService("RunService"), game:GetService("Lighting"), game:GetService("VirtualUser")
+local TeleportService, HttpService = game:GetService("TeleportService"), game:GetService("HttpService")
+local LP = Players.LocalPlayer
+
+local C = {
+    Bg = Color3.fromRGB(15,16,20), Surface = Color3.fromRGB(22,24,29), Raised = Color3.fromRGB(30,33,40),
+    Stroke = Color3.fromRGB(47,52,63), Text = Color3.fromRGB(230,234,240), Muted = Color3.fromRGB(128,136,148),
+    Accent = Color3.fromRGB(64,196,255), Danger = Color3.fromRGB(255,92,92), Good = Color3.fromRGB(80,220,150),
+}
+
+-- ---------------------------------------------------------
+-- 1. PARENT SEGURO
+-- ---------------------------------------------------------
+local function uiParent()
+    if gethui then
+        local ok, h = pcall(gethui)
+        if ok and h then return h end
+    end
+    local ok, cg = pcall(function() return game:GetService("CoreGui") end)
+    if ok and cg then
+        local probe = Instance.new("Folder")
+        local fine = pcall(function() probe.Parent = cg end)
+        probe:Destroy()
+        if fine then return cg end
+    end
+    return LP:WaitForChild("PlayerGui")
+end
+
+local function mk(cls, p, parent)
+    local o = Instance.new(cls)
+    for k, v in p do o[k] = v end
+    o.Parent = parent
+    return o
+end
+local function corner(p, r) mk("UICorner", { CornerRadius = r or UDim.new(0,8) }, p) end
+local function stroke(p, c) mk("UIStroke", { Color = c or C.Stroke, Thickness = 1 }, p) end
+local function tw(o, t, p) Tween:Create(o, TweenInfo.new(t, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), p):Play() end
+
+local gui = mk("ScreenGui", { Name = "VeniceUniversal", ResetOnSpawn = false, DisplayOrder = 150, IgnoreGuiInset = true }, uiParent())
+mk("UIScale", { Scale = 1 }, gui)
+
+-- ---------------------------------------------------------
+-- 2. HUB
+-- ---------------------------------------------------------
+local Hub = { modules = {}, state = {}, tabs = {} }
+_G.Venice = Hub
+
+local toastHost = mk("Frame", { AnchorPoint = Vector2.new(1,0), Position = UDim2.new(1,-12,0,12),
+    Size = UDim2.fromOffset(240,0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 300 }, gui)
+mk("UIListLayout", { Padding = UDim.new(0,6) }, toastHost)
+
+function Hub.notify(title, body, color)
+    local card = mk("Frame", { Size = UDim2.new(1,0,0,0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundColor3 = C.Surface, BackgroundTransparency = 1 }, toastHost)
+    corner(card); stroke(card, color or C.Accent)
+    mk("UIPadding", { PaddingTop = UDim.new(0,8), PaddingBottom = UDim.new(0,8), PaddingLeft = UDim.new(0,10), PaddingRight = UDim.new(0,10) }, card)
+    mk("TextLabel", { Size = UDim2.new(1,0,0,13), BackgroundTransparency = 1, Font = Enum.Font.GothamBold,
+        TextSize = 11, TextColor3 = color or C.Accent, TextXAlignment = Enum.TextXAlignment.Left, Text = string.upper(title) }, card)
+    mk("TextLabel", { Position = UDim2.fromOffset(0,17), Size = UDim2.new(1,0,0,0), AutomaticSize = Enum.AutomaticSize.Y,
+        BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 11, TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.Muted, Text = body }, card)
+    tw(card, .16, { BackgroundTransparency = 0 })
+    task.delay(2.6, function() tw(card, .2, { BackgroundTransparency = 1 }); task.wait(.22); card:Destroy() end)
+end
+
+function Hub.module(def)
+    assert(def.id, "módulo sem id")
+    Hub.state[def.id] = def.default or false
+    table.insert(Hub.modules, def)
+    return def
+end
+
+function Hub.set(id, v)
+    local def
+    for _, m in Hub.modules do if m.id == id then def = m break end end
+    if not def then return end
+    Hub.state[id] = v
+    if def.on then pcall(def.on, v, def) end
+    if def.notify ~= false then
+        Hub.notify(def.name, (v == true and "ligado") or (v == false and "desligado") or tostring(v))
+    end
+end
+
+function Hub.toggle(id) Hub.set(id, not Hub.state[id]) end
+
+-- ---------------------------------------------------------
+-- 3. JANELA
+-- ---------------------------------------------------------
+local root = mk("Frame", { AnchorPoint = Vector2.new(.5,.5), Position = UDim2.fromScale(.5,.5),
+    Size = UDim2.fromOffset(340, 460), BackgroundColor3 = C.Bg, Visible = false, ZIndex = 100 }, gui)
+corner(root); stroke(root)
+
+local bar = mk("Frame", { Size = UDim2.new(1,0,0,46), BackgroundColor3 = C.Surface, ZIndex = 101 }, root)
+corner(bar)
+mk("TextLabel", { Position = UDim2.fromOffset(12,0), Size = UDim2.fromOffset(200,46), BackgroundTransparency = 1,
+    Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Left,
+    Text = "VENICE", ZIndex = 102 }, bar)
+mk("TextLabel", { AnchorPoint = Vector2.new(1,.5), Position = UDim2.new(1,-48,.5,0), Size = UDim2.fromOffset(90,46),
+    BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 9, TextColor3 = C.Muted,
+    TextXAlignment = Enum.TextXAlignment.Right, Text = "UNIVERSAL", ZIndex = 102 }, bar)
+
+local closeBtn = mk("TextButton", { AnchorPoint = Vector2.new(1,.5), Position = UDim2.new(1,-6,.5,0),
+    Size = UDim2.fromOffset(40,40), BackgroundTransparency = 1, Text = "✕", TextSize = 17, TextColor3 = C.Muted, ZIndex = 102 }, bar)
+
+local rail = mk("Frame", { Position = UDim2.fromOffset(0,46), Size = UDim2.fromOffset(112,414),
+    BackgroundColor3 = C.Surface, BackgroundTransparency = .4, ZIndex = 101 }, root)
+mk("UIListLayout", { Padding = UDim.new(0,2) }, rail)
+mk("UIPadding", { PaddingTop = UDim.new(0,8), PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6) }, rail)
+
+local body = mk("Frame", { Position = UDim2.fromOffset(112,46), Size = UDim2.new(1,-112,1,-46), BackgroundTransparency = 1 }, root)
+mk("UIPadding", { PaddingTop = UDim.new(0,10), PaddingLeft = UDim.new(0,10), PaddingRight = UDim.new(0,10) }, body)
+
+-- ---------------------------------------------------------
+-- 4. COMPONENTES
+-- ---------------------------------------------------------
+local function row(parent, h)
+    local r = mk("Frame", { Size = UDim2.new(1,0,0,h or 34), BackgroundColor3 = C.Raised, BackgroundTransparency = 1 }, parent)
+    corner(r, UDim.new(0,6))
+    local t = mk("TextLabel", { Size = UDim2.new(1,-58,1,0), Position = UDim2.fromOffset(8,0), BackgroundTransparency = 1,
+        Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Left }, r)
+    return r, t
+end
+
+local function toggleRow(parent, def)
+    local r, t = row(parent, 40)
+    t.Text = def.name
+    local track = mk("Frame", { AnchorPoint = Vector2.new(1,.5), Position = UDim2.new(1,-8,.5,0),
+        Size = UDim2.fromOffset(40,22), BackgroundColor3 = C.Raised }, r)
+    corner(track, UDim.new(1,0))
+    local knob = mk("Frame", { Position = UDim2.fromOffset(2,2), Size = UDim2.fromOffset(18,18), BackgroundColor3 = C.Muted }, track)
+    corner(knob, UDim.new(1,0))
+    local function paint()
+        local on = Hub.state[def.id]
+        tw(track, .14, { BackgroundColor3 = on and C.Accent or C.Raised })
+        tw(knob, .14, { Position = on and UDim2.fromOffset(20,2) or UDim2.fromOffset(2,2),
+            BackgroundColor3 = on and C.Bg or C.Muted })
+    end
+    mk("TextButton", { Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, Text = "" }, r)
+        .Activated:Connect(function() Hub.toggle(def.id); paint() end)
+    paint()
+    def._paint = paint
+end
+
+local function sliderRow(parent, def)
+    local wrap = mk("Frame", { Size = UDim2.new(1,0,0,54), BackgroundTransparency = 1 }, parent)
+    mk("TextLabel", { Size = UDim2.new(1,-52,0,18), BackgroundTransparency = 1, Font = Enum.Font.Gotham,
+        TextSize = 12, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Left, Text = def.name }, wrap)
+    local box = mk("TextLabel", { AnchorPoint = Vector2.new(1,0), Position = UDim2.new(1,0,0,0), Size = UDim2.fromOffset(48,18),
+        BackgroundColor3 = C.Raised, Font = Enum.Font.Code, TextSize = 11, TextColor3 = C.Accent,
+        Text = tostring(Hub.state[def.id]) }, wrap)
+    corner(box, UDim.new(0,4))
+    local track = mk("Frame", { Position = UDim2.fromOffset(0,32), Size = UDim2.new(1,0,0,4), BackgroundColor3 = C.Raised }, wrap)
+    corner(track, UDim.new(1,0))
+    local fill = mk("Frame", { Size = UDim2.fromScale((Hub.state[def.id] - def.min) / (def.max - def.min), 1),
+        BackgroundColor3 = C.Accent }, track)
+    corner(fill, UDim.new(1,0))
+    local hit = mk("TextButton", { Position = UDim2.fromOffset(0,18), Size = UDim2.new(1,0,0,28), BackgroundTransparency = 1, Text = "" }, wrap)
+    local function set(x)
+        local a = math.clamp((x - hit.AbsolutePosition.X) / hit.AbsoluteSize.X, 0, 1)
+        local v = math.floor(def.min + a * (def.max - def.min) + .5)
+        fill.Size = UDim2.fromScale(a, 1); box.Text = tostring(v)
+        Hub.set(def.id, v)
+    end
+    hit.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            local conn; conn = UIS.InputChanged:Connect(function(m)
+                if m.UserInputType == Enum.UserInputType.Touch or m.UserInputType == Enum.UserInputType.MouseMovement then
+                    set(m.Position.X)
+                end
+            end)
+            UIS.InputEnded:Connect(function(e) if e.UserInputType == i.UserInputType then conn:Disconnect() end end)
+            set(i.Position.X)
+        end
+    end)
+end
+
+local function buttonRow(parent, def)
+    local b = mk("TextButton", { Size = UDim2.new(1,0,0,38), BackgroundColor3 = C.Raised, Font = Enum.Font.GothamBold,
+        TextSize = 11, TextColor3 = C.Accent, Text = def.name }, parent)
+    corner(b, UDim.new(0,6)); stroke(b)
+    b.Activated:Connect(function() Hub.set(def.id, true) end)
+end
+
+local function dropdownRow(parent, def)
+    local wrap = mk("Frame", { Size = UDim2.new(1,0,0,38), BackgroundTransparency = 1 }, parent)
+    mk("TextLabel", { Size = UDim2.new(1,-100,1,0), BackgroundTransparency = 1, Font = Enum.Font.Gotham,
+        TextSize = 12, TextColor3 = C.Text, TextXAlignment = Enum.TextXAlignment.Left, Text = def.name }, wrap)
+    local chip = mk("TextButton", { AnchorPoint = Vector2.new(1,.5), Position = UDim2.new(1,0,.5,0), Size = UDim2.fromOffset(96,28),
+        BackgroundColor3 = C.Raised, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = C.Accent, Text = "—" }, wrap)
+    corner(chip, UDim.new(0,5)); stroke(chip)
+    local open, list
+    local function build()
+        local opts = def.options and def.options() or {}
+        list = mk("Frame", { Position = UDim2.fromOffset(0,36), Size = UDim2.new(1,0,0,0), AutomaticSize = Enum.AutomaticSize.Y,
+            Visible = false, BackgroundColor3 = C.Surface, ZIndex = 200 }, wrap)
+        corner(list); stroke(list)
+        mk("UIListLayout", { Padding = UDim.new(0,2) }, list)
+        mk("UIPadding", { PaddingTop = UDim.new(0,4), PaddingBottom = UDim.new(0,4), PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4) }, list)
+        for _, opt in opts do
+            local b = mk("TextButton", { Size = UDim2.new(1,0,0,30), BackgroundColor3 = C.Raised, BackgroundTransparency = 1,
+                Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = C.Muted, TextXAlignment = Enum.TextXAlignment.Left,
+                Text = "  " .. tostring(opt), ZIndex = 201 }, list)
+            corner(b, UDim.new(0,4))
+            b.Activated:Connect(function()
+                chip.Text = tostring(opt); list.Visible = false; open = false
+                wrap.Size = UDim2.new(1,0,0,38); Hub.set(def.id, opt)
+            end)
+        end
+    end
+    chip.Activated:Connect(function()
+        if not list then build() end
+        open = not open; list.Visible = open
+        wrap.Size = open and UDim2.new(1,0,0,38 + list.AbsoluteSize.Y + 4) or UDim2.new(1,0,0,38)
+    end)
+end
+
+-- ---------------------------------------------------------
+-- 5. ABAS
+-- ---------------------------------------------------------
+local current
+local function openTab(tab)
+    if current == tab then return end
+    current = tab
+    for _, c in body:GetChildren() do if c:IsA("Frame") then c:Destroy() end end
+    local page = mk("ScrollingFrame", { Size = UDim2.fromScale(1,1), BackgroundTransparency = 1, CanvasSize = UDim2.new(0,0,0,0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 2, ScrollBarImageColor3 = C.Stroke }, body)
+    local lay = mk("UIListLayout", { Padding = UDim.new(0,8) }, page)
+    for _, def in Hub.modules do
+        if def.tab == tab then
+            local fn = ({ toggle = toggleRow, slider = sliderRow, button = buttonRow, dropdown = dropdownRow })[def.kind or "toggle"]
+            if fn then fn(page, def) end
+        end
+    end
+    lay:ApplyLayout()
+end
+
+function Hub.tab(name)
+    table.insert(Hub.tabs, name)
+    local b = mk("TextButton", { Size = UDim2.new(1,0,0,34), BackgroundColor3 = C.Raised, BackgroundTransparency = 1,
+        Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = C.Muted, TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "  " .. name }, rail)
+    corner(b, UDim.new(0,5))
+    b.Activated:Connect(function()
+        openTab(name)
+        for _, o in rail:GetChildren() do
+            if o:IsA("TextButton") then
+                tw(o, .1, { TextColor3 = o == b and C.Accent or C.Muted, BackgroundTransparency = o == b and .6 or 1 })
+            end
+        end
+    end)
+    if #Hub.tabs == 1 then task.defer(function() b:Activate() end) end
+    return b
+end
+
+-- =========================================================
+-- 6. MÓDULOS BASE
+-- =========================================================
+local function humanoid()
+    local ch = LP.Character
+    return ch and ch:FindFirstChildOfClass("Humanoid"), ch and ch:FindFirstChild("HumanoidRootPart")
+end
+
+Hub.module{ id = "speed", tab = "MOVER", kind = "slider", name = "Velocidade", min = 8, max = 150, default = 16,
+    on = function(v) local h = humanoid(); if h then h.WalkSpeed = v end end }
+Hub.module{ id = "jump", tab = "MOVER", kind = "slider", name = "Pulo", min = 40, max = 300, default = 50,
+    on = function(v) local h = humanoid(); if h then h.JumpPower = v; h.UseJumpPower = true end end }
+Hub.module{ id = "fly", tab = "MOVER", kind = "toggle", name = "Voo (personagem)", default = false }
+Hub.module{ id = "noclip", tab = "MOVER", kind = "toggle", name = "Noclip", default = false }
+
+local flyVel, flyUp = nil, 0
+Hub.module{ id = "fly_up", tab = "MOVER", kind = "button", name = "▲ subir", on = function() flyUp = 1; task.delay(.4, function() flyUp = 0 end) end }
+Hub.module{ id = "fly_dn", tab = "MOVER", kind = "button", name = "▼ descer", on = function() flyUp = -1; task.delay(.4, function() flyUp = 0 end) end }
+
+RunService.RenderStepped:Connect(function()
+    local h, hrp = humanoid()
+    if Hub.state.fly and h and hrp then
+        if not flyVel then
+            flyVel = Instance.new("BodyVelocity"); flyVel.Name = "VenFly"
+            flyVel.MaxForce = Vector3.new(1e5,1e5,1e5); flyVel.Parent = hrp
+        end
+        h.PlatformStand = true
+        flyVel.Velocity = h.MoveDirection * 60 + Vector3.new(0, flyUp * 55, 0)
+    elseif flyVel then
+        flyVel:Destroy(); flyVel = nil
+        if h then h.PlatformStand = false end
+    end
+    if Hub.state.noclip and h then
+        for _, p in LP.Character:GetDescendants() do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+    end
+end)
+
+-- ESP simples (chams + nome)
+local espCache = {}
+local function clearESP()
+    for _, o in espCache do pcall(function() o:Destroy() end) end
+    espCache = {}
+end
+RunService.Heartbeat:Connect(function()
+    if not Hub.state.esp then if #espCache > 0 then clearESP() end return end
+    for _, pl in Players:GetPlayers() do
+        if pl ~= LP and pl.Character then
+            local hrp = pl.Character:FindFirstChild("HumanoidRootPart")
+            local head = pl.Character:FindFirstChild("Head")
+            if hrp and head and not espCache[pl] then
+                local hl = Instance.new("Highlight")
+                hl.FillColor, hl.OutlineColor = C.Accent, C.Accent
+                hl.FillTransparency, hl.DepthMode = .78, Enum.HighlightDepthMode.AlwaysOnTop
+                hl.Parent = pl.Character
+                local bb = Instance.new("BillboardGui")
+                bb.Size, bb.StudsOffset, bb.AlwaysOnTop = UDim2.fromOffset(120,20), Vector3.new(0,2.2,0), true
+                bb.Parent = head
+                local nm = Instance.new("TextLabel")
+                nm.Size, nm.BackgroundTransparency, nm.Font = UDim2.fromScale(1,1), 1, Enum.Font.GothamBold
+                nm.TextSize, nm.TextColor3, nm.Text = 11, C.Text, pl.Name
+                nm.Parent = bb
+                espCache[pl] = { hl = hl, bb = bb }
+            end
+        end
+    end
+    for pl, e in espCache do
+        if not pl.Parent or not pl.Character then pcall(function() e.hl:Destroy(); e.bb:Destroy() end); espCache[pl] = nil end
+    end
+end)
+Hub.module{ id = "esp", tab = "VISUAL", kind = "toggle", name = "Chams simples", default = false }
+
+local saved
+Hub.module{ id = "bright", tab = "VISUAL", kind = "toggle", name = "Fullbright", default = false, on = function(on)
+    if on then
+        saved = { Lighting.Brightness, Lighting.Ambient, Lighting.OutdoorAmbient, Lighting.GlobalShadows, Lighting.FogEnd }
+        Lighting.Brightness, Lighting.ClockTime = 2, 12
+        Lighting.Ambient, Lighting.OutdoorAmbient = Color3.fromRGB(180,180,180), Color3.fromRGB(180,180,180)
+        Lighting.GlobalShadows, Lighting.FogEnd = false, 1e6
+    elseif saved then
+        Lighting.Brightness, Lighting.Ambient = saved[1], saved[2]
+        Lighting.OutdoorAmbient, Lighting.GlobalShadows = saved[3], saved[4]
+        Lighting.FogEnd = saved[5]; saved = nil
+    end
+end }
+Hub.module{ id = "fov", tab = "VISUAL", kind = "slider", name = "FOV", min = 40, max = 120, default = 70,
+    on = function(v) if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = v end end }
+Hub.module{ id = "hud", tab = "VISUAL", kind = "toggle", name = "HUD de FPS/ping", default = true }
+
+local hud = mk("TextLabel", { Position = UDim2.fromOffset(10,10), Size = UDim2.fromOffset(150,16), BackgroundTransparency = 1,
+    Font = Enum.Font.Code, TextSize = 11, TextColor3 = C.Muted, TextXAlignment = Enum.TextXAlignment.Left }, gui)
+local acc, frames = 0, 0
+RunService.Heartbeat:Connect(function(dt)
+    if not Hub.state.hud then hud.Text = "" return end
+    frames += 1; acc += dt
+    if acc >= .5 then
+        hud.Text = ("FPS %d  ·  %dms"):format(math.floor(frames/acc), math.floor(LP:GetNetworkPing()*1000))
+        frames, acc = 0, 0
+    end
+end)
+
+Hub.module{ id = "tp", tab = "MUNDO", kind = "dropdown", name = "Ir para", default = "",
+    options = function()
+        local t = {}
+        for _, pl in Players:GetPlayers() do if pl ~= LP then table.insert(t, pl.Name) end end
+        return t
+    end,
+    on = function(name)
+        local pl = Players:FindFirstChild(name)
+        local _, hrp = humanoid()
+        if pl and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") and hrp then
+            hrp.CFrame = pl.Character.HumanoidRootPart.CFrame * CFrame.new(0,0,4)
+        end
+    end }
+Hub.module{ id = "click_tp", tab = "MUNDO", kind = "toggle", name = "Toque para teleportar", default = false }
+Hub.module{ id = "gravity", tab = "MUNDO", kind = "slider", name = "Gravidade", min = 0, max = 300, default = 196,
+    on = function(v) workspace.Gravity = v end }
+Hub.module{ id = "rejoin", tab = "MUNDO", kind = "button", name = "Reentrar no servidor",
+    on = function() pcall(function() TeleportService:Teleport(game.PlaceId, LP) end) end }
+
+UIS.InputBegan:Connect(function(i)
+    if not Hub.state.click_tp or not root.Visible then return end
+    if i.UserInputType ~= Enum.UserInputType.Touch then return end
+    local cam = workspace.CurrentCamera
+    local ray = cam:ViewportPointToRay(i.Position.X, i.Position.Y)
+    local rp = RaycastParams.new()
+    if LP.Character then rp.FilterDescendantsInstances = { LP.Character, gui } end
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * 2000, rp)
+    local _, hrp = humanoid()
+    if hit and hrp then hrp.CFrame = CFrame.new(hit.Position + Vector3.new(0,3,0)) end
+end)
+
+Hub.module{ id = "antiafk", tab = "MUNDO", kind = "toggle", name = "Anti-AFK", default = false, on = function(on)
+    if on then
+        task.spawn(function()
+            while Hub.state.antiafk do
+                pcall(function() VU:CaptureController(); VU:ClickButton2(Vector2.new()) end)
+                task.wait(45)
+            end
+        end)
+    end
+end }
+
+-- =========================================================
+-- 7. ESP v2
+-- =========================================================
+local espGui = mk("ScreenGui", { Name = "VeniceESP", ResetOnSpawn = false, DisplayOrder = 90, IgnoreGuiInset = true }, gui.Parent)
+local CAMERA = workspace.CurrentCamera
+local recs = {}
+
+local function newRec()
+    local r = { ticks = {}, bones = {} }
+    r.box = mk("Frame", { BackgroundTransparency = 1, Visible = false }, espGui)
+    mk("UIStroke", { Thickness = 1, Color = C.Accent }, r.box)
+    for i = 1, 4 do
+        r.ticks[i] = {}
+        for j = 1, 2 do r.ticks[i][j] = mk("Frame", { BackgroundColor3 = C.Accent, Visible = false }, espGui) end
+    end
+    r.hpBack = mk("Frame", { BackgroundColor3 = C.Stroke, Visible = false }, espGui)
+    r.hpFill = mk("Frame", { BackgroundColor3 = C.Good, Visible = false }, espGui)
+    r.name = mk("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.Text, Visible = false }, espGui)
+    r.dist = mk("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 10, TextColor3 = C.Muted, Visible = false }, espGui)
+    r.tracer = mk("Frame", { AnchorPoint = Vector2.new(0,.5), BackgroundColor3 = C.Accent, Visible = false, Size = UDim2.new(0,1,0,1) }, espGui)
+    for i = 1, 22 do
+        r.bones[i] = mk("Frame", { AnchorPoint = Vector2.new(0,.5), BackgroundColor3 = C.Accent, Visible = false, Size = UDim2.new(0,1,0,1) }, espGui)
+    end
+    return r
+end
+
+local function hide(r)
+    r.box.Visible = false; r.hpBack.Visible = false; r.hpFill.Visible = false
+    r.name.Visible = false; r.dist.Visible = false; r.tracer.Visible = false
+    for _, t in r.ticks do t[1].Visible = false; t[2].Visible = false end
+    for _, b in r.bones do b.Visible = false end
+end
+
+local function proj(p)
+    local v, on = CAMERA:WorldToViewportPoint(p)
+    if v.Z <= 0 or not on then return nil end
+    return Vector2.new(v.X, v.Y)
+end
+
+local function rig(ch)
+    if ch:FindFirstChild("UpperTorso") then
+        return {
+            {"Head","UpperTorso"},{"UpperTorso","LowerTorso"},
+            {"UpperTorso","LeftUpperArm"},{"LeftUpperArm","LeftLowerArm"},{"LeftLowerArm","LeftHand"},
+            {"UpperTorso","RightUpperArm"},{"RightUpperArm","RightLowerArm"},{"RightLowerArm","RightHand"},
+            {"LowerTorso","LeftUpperLeg"},{"LeftUpperLeg","LeftLowerLeg"},{"LeftLowerLeg","LeftFoot"},
+            {"LowerTorso","RightUpperLeg"},{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"},
+        }
+    end
+    return { {"Head","Torso"},{"Torso","Left Arm"},{"Torso","Right Arm"},{"Torso","Left Leg"},{"Torso","Right Leg"} }
+end
+
+local function seg(f, a, b, color)
+    if not a or not b then return end
+    local d = b - a
+    f.Position = UDim2.fromOffset(a.X, a.Y)
+    f.Size = UDim2.new(0, d.Magnitude, 0, 1)
+    f.Rotation = math.deg(math.atan2(d.Y, d.X))
+    f.BackgroundColor3 = color
+    f.Visible = true
+end
+
+Hub.tab("ESP")
+Hub.module{ id = "esp_on", tab = "ESP", kind = "toggle", name = "ESP ativo", default = false, notify = false }
+Hub.module{ id = "esp_box", tab = "ESP", kind = "toggle", name = "Caixa", default = true, notify = false }
+Hub.module{ id = "esp_hp", tab = "ESP", kind = "toggle", name = "Barra de vida", default = true, notify = false }
+Hub.module{ id = "esp_name", tab = "ESP", kind = "toggle", name = "Nome", default = true, notify = false }
+Hub.module{ id = "esp_dist", tab = "ESP", kind = "toggle", name = "Distância", default = true, notify = false }
+Hub.module{ id = "esp_skel", tab = "ESP", kind = "toggle", name = "Esqueleto", default = false, notify = false }
+Hub.module{ id = "esp_tracer", tab = "ESP", kind = "toggle", name = "Tracer", default = false, notify = false }
+Hub.module{ id = "esp_team", tab = "ESP", kind = "toggle", name = "Ignorar time", default = true, notify = false }
+Hub.module{ id = "esp_chams", tab = "ESP", kind = "toggle", name = "Chams", default = true, notify = false }
+Hub.module{ id = "esp_max", tab = "ESP", kind = "slider", name = "Alcance (m)", min = 50, max = 2000, default = 500, notify = false }
+
+RunService.RenderStepped:Connect(function()
+    if not Hub.state.esp_on then for _, r in recs do hide(r) end return end
+    local myHRP = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+    if not myHRP then return end
+
+    for _, pl in Players:GetPlayers() do
+        local rec = recs[pl]
+        if pl ~= LP and pl.Character then
+            local hrp = pl.Character:FindFirstChild("HumanoidRootPart")
+            local head = pl.Character:FindFirstChild("Head")
+            local hum = pl.Character:FindFirstChildOfClass("Humanoid")
+            local skip = Hub.state.esp_team and pl.Team and pl.Team == LP.Team
+
+            if hrp and head and hum and not skip and (hrp.Position - myHRP.Position).Magnitude <= Hub.state.esp_max then
+                if not rec then rec = newRec(); recs[pl] = rec end
+                local color = (pl.Team and pl.TeamColor.Color) or C.Accent
+                local a = proj(head.Position + Vector3.new(0,.55,0))
+                local b = proj(hrp.Position - Vector3.new(0,2.6,0))
+
+                if a and b then
+                    local h = math.abs(b.Y - a.Y)
+                    local w = h * .55
+                    local x, y = a.X - w/2, math.min(a.Y, b.Y)
+
+                    if Hub.state.esp_box then
+                        rec.box.Position = UDim2.fromOffset(x, y)
+                        rec.box.Size = UDim2.fromOffset(w, h)
+                        rec.box.Visible = true
+                        local tk = math.min(w, h) * .28
+                        local cx, cy = {x, x + w - 1}, {y, y + h - 1}
+                        local idx = 1
+                        for ci = 1, 2 do for cj = 1, 2 do
+                            local th = rec.ticks[idx]
+                            th[1].Position = UDim2.fromOffset(cx[ci], cy[cj])
+                            th[1].Size = UDim2.fromOffset(tk, 1)
+                            th[1].BackgroundColor3 = color; th[1].Visible = true
+                            th[2].Position = UDim2.fromOffset(cx[ci], cy[cj])
+                            th[2].Size = UDim2.fromOffset(1, tk)
+                            th[2].BackgroundColor3 = color; th[2].Visible = true
+                            idx += 1
+                        end end
+                    end
+
+                    if Hub.state.esp_hp and hum.MaxHealth > 0 then
+                        local frac = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+                        rec.hpBack.Position = UDim2.fromOffset(x + w + 3, y)
+                        rec.hpBack.Size = UDim2.fromOffset(3, h); rec.hpBack.Visible = true
+                        rec.hpFill.Position = UDim2.fromOffset(x + w + 3, y + h * (1 - frac))
+                        rec.hpFill.Size = UDim2.fromOffset(3, h * frac)
+                        rec.hpFill.BackgroundColor3 = frac > .6 and C.Good or (frac > .3 and Color3.fromRGB(255,190,70) or C.Danger)
+                        rec.hpFill.Visible = true
+                    end
+
+                    if Hub.state.esp_name then
+                        rec.name.Text = pl.Name
+                        rec.name.Position = UDim2.fromOffset(x, y - 14)
+                        rec.name.Size = UDim2.fromOffset(w, 12)
+                        rec.name.TextColor3 = color; rec.name.Visible = true
+                    end
+
+                    if Hub.state.esp_dist then
+                        rec.dist.Text = ("%dm"):format(math.floor((hrp.Position - myHRP.Position).Magnitude))
+                        rec.dist.Position = UDim2.fromOffset(x, y + h + 1)
+                        rec.dist.Size = UDim2.fromOffset(w, 12); rec.dist.Visible = true
+                    end
+
+                    if Hub.state.esp_tracer then
+                        seg(rec.tracer, Vector2.new(CAMERA.ViewportSize.X/2, CAMERA.ViewportSize.Y), Vector2.new(a.X, b.Y), color)
+                    end
+
+                    if Hub.state.esp_skel then
+                        local i = 1
+                        for _, pair in rig(pl.Character) do
+                            local p1, p2 = pl.Character:FindFirstChild(pair[1]), pl.Character:FindFirstChild(pair[2])
+                            local bone = rec.bones[i]
+                            if bone then
+                                if p1 and p2 and p1:IsA("BasePart") and p2:IsA("BasePart") then
+                                    local s1, s2 = proj(p1.Position), proj(p2.Position)
+                                    if s1 and s2 then seg(bone, s1, s2, color) end
+                                end
+                                i += 1
+                            end
+                        end
+                        for k = i, #rec.bones do rec.bones[k].Visible = false end
+                    end
+
+                    if Hub.state.esp_chams and not pl.Character:FindFirstChild("VeniceHL") then
+                        local hl = Instance.new("Highlight")
+                        hl.Name = "VeniceHL"
+                        hl.FillColor, hl.OutlineColor = color, color
+                        hl.FillTransparency, hl.DepthMode = .75, Enum.HighlightDepthMode.AlwaysOnTop
+                        hl.Parent = pl.Character
+                    end
+                else
+                    hide(rec)
+                end
+            elseif rec then
+                hide(rec)
+                local hl = pl.Character and pl.Character:FindFirstChild("VeniceHL")
+                if hl then hl:Destroy() end
+            end
+        end
+    end
+    for pl, r in recs do
+        if not pl.Parent or not pl.Character then
+            hide(r)
+            for _, o in r.bones do o:Destroy() end
+            for _, t in r.ticks do t[1]:Destroy(); t[2]:Destroy() end
+            r.box:Destroy(); r.hpBack:Destroy(); r.hpFill:Destroy()
+            r.name:Destroy(); r.dist:Destroy(); r.tracer:Destroy()
+            recs[pl] = nil
+        end
+    end
+end)
+
+-- =========================================================
+-- 8. PACOTE
+-- =========================================================
+Hub.module{ id = "freecam", tab = "VISUAL", kind = "toggle", name = "Câmera livre", default = false, on = function(on)
+    CAMERA.CameraType = on and Enum.CameraType.Scriptable or Enum.CameraType.Custom
+end }
+do
+    local dragging
+    espGui.InputBegan:Connect(function(i)
+        if Hub.state.freecam and i.UserInputType == Enum.UserInputType.Touch then dragging = i end
+    end)
+    espGui.InputEnded:Connect(function(i) if i == dragging then dragging = nil end end)
+    espGui.InputChanged:Connect(function(i)
+        if dragging and i.UserInputType == Enum.UserInputType.Touch then
+            local d = i.Delta
+            CAMERA.CFrame = CAMERA.CFrame * CFrame.Angles(0, -d.X * .005, 0) * CFrame.Angles(-d.Y * .005, 0, 0)
+        end
+    end)
+end
+
+local cineT = 0
+Hub.module{ id = "cine", tab = "VISUAL", kind = "toggle", name = "Câmera cinema", default = false }
+RunService.RenderStepped:Connect(function(dt)
+    if not Hub.state.cine then return end
+    local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    cineT += dt
+    CAMERA.CameraType = Enum.CameraType.Scriptable
+    CAMERA.CFrame = CAMERA.CFrame:Lerp(CFrame.new(hrp.Position) * CFrame.Angles(0, cineT * .3, 0)
+        * CFrame.new(0, 4 + math.sin(cineT) * .7, 15), .1)
+end)
+
+local ghosts = {}
+Hub.module{ id = "ghost", tab = "VISUAL", kind = "toggle", name = "Rastro fantasma", default = false, on = function(on)
+    if not on then for _, g in ghosts do g:Destroy() end; ghosts = {} end
+end }
+RunService.RenderStepped:Connect(function()
+    if not Hub.state.ghost then return end
+    local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local g = Instance.new("Part")
+    g.Size, g.CFrame, g.Anchored, g.CanCollide = Vector3.new(2,5,1), hrp.CFrame, true, false
+    g.Material, g.Transparency, g.Color = Enum.Material.Neon, .5, C.Accent
+    g.Parent = workspace
+    table.insert(ghosts, g)
+    tw(g, .55, { Transparency = 1 }); task.delay(.55, function() g:Destroy() end)
+end)
+
+local fxSaved = {}
+Hub.module{ id = "nofx", tab = "VISUAL", kind = "toggle", name = "Sem pós-FX", default = false, on = function(on)
+    if on then
+        for _, o in Lighting:GetChildren() do
+            if o:IsA("PostEffect") or o:IsA("SunRaysEffect") or o:IsA("Atmosphere") then
+                fxSaved[o] = o.Enabled; o.Enabled = false
+            end
+        end
+    else
+        for o, e in fxSaved do if o.Parent then o.Enabled = e end end
+        fxSaved = {}
+    end
+end }
+
+local fogSaved, particles = nil, {}
+Hub.module{ id = "nofog", tab = "VISUAL", kind = "toggle", name = "Sem névoa", default = false, on = function(on)
+    if on then
+        fogSaved = { Lighting.FogEnd, Lighting.FogStart }
+        Lighting.FogEnd, Lighting.FogStart = 1e6, 0
+        for _, d in workspace:GetDescendants() do
+            if d:IsA("ParticleEmitter") and d.Enabled then table.insert(particles, d); d.Enabled = false end
+        end
+    elseif fogSaved then
+        Lighting.FogEnd, Lighting.FogStart = fogSaved[1], fogSaved[2]
+        for _, p in particles do if p.Parent then p.Enabled = true end end
+        particles, fogSaved = {}, nil
+    end
+end }
+
+local cross = mk("Frame", { AnchorPoint = Vector2.new(.5,.5), Position = UDim2.fromScale(.5,.5),
+    Size = UDim2.fromOffset(22,22), BackgroundTransparency = 1, Visible = false }, espGui)
+local crossParts = {}
+for i = 1, 4 do
+    crossParts[i] = mk("Frame", { AnchorPoint = Vector2.new(.5,.5), Position = UDim2.fromScale(.5,.5),
+        Size = UDim2.fromOffset(2,7), BackgroundColor3 = Color3.new(1,1,1) }, cross)
+end
+mk("Frame", { AnchorPoint = Vector2.new(.5,.5), Position = UDim2.fromScale(.5,.5),
+    Size = UDim2.fromOffset(2,2), BackgroundColor3 = Color3.new(1,1,1), Parent = cross })
+Hub.module{ id = "cross_on", tab = "VISUAL", kind = "toggle", name = "Mira custom", default = false,
+    on = function(on) cross.Visible = on end }
+Hub.module{ id = "cross_gap", tab = "VISUAL", kind = "slider", name = "Abertura da mira", min = 2, max = 20, default = 6,
+    notify = false, on = function(v)
+        crossParts[1].Position = UDim2.new(.5,0,.5,-v); crossParts[2].Position = UDim2.new(.5,0,.5,v)
+        crossParts[3].Position = UDim2.new(.5,-v,.5,0); crossParts[4].Position = UDim2.new(.5,v,.5,0)
+        crossParts[1].Rotation, crossParts[3].Rotation = 0, 90
+    end }
+
+Hub.module{ id = "dmg", tab = "VISUAL", kind = "toggle", name = "Alerta de dano", default = false, notify = false }
+local lastHP = nil
+RunService.Heartbeat:Connect(function()
+    local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+    if not h then return end
+    if Hub.state.dmg and lastHP and h.Health < lastHP then
+        local flash = mk("Frame", { Size = UDim2.fromScale(1,1), BackgroundColor3 = C.Danger,
+            BackgroundTransparency = .75, BorderSizePixel = 0 }, espGui)
+        tw(flash, .4, { BackgroundTransparency = 1 }); task.delay(.4, function() flash:Destroy() end)
+    end
+    lastHP = h.Health
+end)
+
+UIS.JumpRequest:Connect(function()
+    if not Hub.state.infjump then return end
+    local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+    if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
+end)
+Hub.module{ id = "infjump", tab = "MOVER", kind = "toggle", name = "Pulo infinito", default = false }
+
+Hub.module{ id = "scale", tab = "MOVER", kind = "slider", name = "Tamanho", min = 40, max = 250, default = 100,
+    on = function(v)
+        local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+        if not h then return end
+        local f = v / 100
+        for _, n in { "BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale" } do
+            local o = h:FindFirstChild(n)
+            if o then o.Value = f end
+        end
+    end }
+
+local wm = mk("TextLabel", { Position = UDim2.fromOffset(10,28), Size = UDim2.fromOffset(230,14),
+    BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 11, TextColor3 = C.Muted,
+    TextXAlignment = Enum.TextXAlignment.Left, Visible = false }, gui)
+local wmAcc = 0
+RunService.Heartbeat:Connect(function(dt)
+    if not Hub.state.wm then wm.Visible = false return end
+    wm.Visible = true; wmAcc += dt
+    if wmAcc >= 1 then
+        wmAcc = 0
+        wm.Text = ("VENICE  ·  %s  ·  %s"):format(LP.Name, os.date("%H:%M:%S"))
+    end
+end)
+Hub.module{ id = "wm", tab = "CFG", kind = "toggle", name = "Watermark", default = true }
+
+-- =========================================================
+-- 9. VEÍCULO — turbo
+-- =========================================================
+local function currentSeat()
+    local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+    if not h then return nil end
+    local s = h.SeatPart
+    if s and (s:IsA("VehicleSeat") or s:IsA("Seat")) then return s end
+    return nil
+end
+
+Hub.module{ id = "car", tab = "MOVER", kind = "toggle", name = "Turbo de veículo", default = false, on = function(on)
+    local s = currentSeat()
+    if not s then Hub.notify("carro", "senta num veículo primeiro", C.Danger) return end
+    if s:IsA("VehicleSeat") then
+        s.MaxSpeed = on and 300 or 100
+        s.Torque = on and 1e6 or 1e5
+    end
+end }
+
+Hub.module{ id = "car_boost", tab = "MOVER", kind = "button", name = "Impulso", on = function()
+    local s = currentSeat()
+    if not s then return end
+    local root = s.AssemblyRootPart or s
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.new(1e6,1e6,1e6)
+    bv.Velocity = root.CFrame.LookVector * 220
+    bv.Parent = root
+    task.delay(.5, function() bv:Destroy() end)
+end }
+
+-- =========================================================
+-- 10. VOO DE VEÍCULO + PAD DE VOLANTE
+-- =========================================================
+local CarFly = { on = false, bv = nil, bg = nil, dir = Vector3.new(), spin = 0, spinDir = 0 }
+local FLY_SPEED = 90
+
+local function stopCarFly()
+    if CarFly.bv then CarFly.bv:Destroy(); CarFly.bv = nil end
+    if CarFly.bg then CarFly.bg:Destroy(); CarFly.bg = nil end
+    CarFly.dir, CarFly.spinDir, CarFly.spin = Vector3.new(), 0, 0
+end
+
+-- pad
+local pad = mk("Frame", { AnchorPoint = Vector2.new(1,1), Position = UDim2.new(1,-14,1,-78),
+    Size = UDim2.fromOffset(176,214), BackgroundColor3 = C.Bg, Visible = false, ZIndex = 120 }, gui)
+corner(pad); stroke(pad, C.Accent)
+
+local padBar = mk("Frame", { Size = UDim2.new(1,0,0,32), BackgroundColor3 = C.Surface, ZIndex = 121 }, pad)
+corner(padBar)
+mk("TextLabel", { Position = UDim2.fromOffset(10,0), Size = UDim2.fromOffset(140,32), BackgroundTransparency = 1,
+    Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = C.Accent, TextXAlignment = Enum.TextXAlignment.Left,
+    Text = "VOO DE VEÍCULO", ZIndex = 122 }, padBar)
+mk("TextLabel", { AnchorPoint = Vector2.new(1,.5), Position = UDim2.new(1,-8,.5,0), Size = UDim2.fromOffset(16,32),
+    BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 12, TextColor3 = C.Muted, Text = "⣿", ZIndex = 122 }, padBar)
+
+local function padBtn(text, size, pos, z)
+    local b = mk("TextButton", { Size = size, Position = pos, BackgroundColor3 = C.Raised,
+        Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.Text, Text = text, ZIndex = z or 122 }, pad)
+    corner(b, UDim.new(0,6)); stroke(b)
+    return b
+end
+
+local function hold(btn, down, up)
+    btn.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            btn.BackgroundColor3 = C.Accent; btn.TextColor3 = C.Bg
+            down()
+        end
+    end)
+    btn.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            btn.BackgroundColor3 = C.Raised; btn.TextColor3 = C.Text
+            up()
+        end
+    end)
+end
+
+-- coluna esquerda: girar
+local rotL = padBtn("⟲", UDim2.fromOffset(44,44), UDim2.fromOffset(12,40))
+local rotR = padBtn("⟳", UDim2.fromOffset(44,44), UDim2.fromOffset(12,90))
+hold(rotL, function() CarFly.spinDir = -1 end, function() CarFly.spinDir = 0 end)
+hold(rotR, function() CarFly.spinDir = 1 end, function() CarFly.spinDir = 0 end)
+
+-- centro: direção
+local fwd = padBtn("▲", UDim2.fromOffset(44,44), UDim2.fromOffset(66,40))
+local bwd = padBtn("▼", UDim2.fromOffset(44,44), UDim2.fromOffset(66,90))
+local left = padBtn("◀", UDim2.fromOffset(44,44), UDim2.fromOffset(66,140))
+local right = padBtn("▶", UDim2.fromOffset(44,44), UDim2.fromOffset(66,190))
+local stopBtn = padBtn("■", UDim2.fromOffset(44,44), UDim2.fromOffset(66,40))
+stopBtn.Position = UDim2.fromOffset(66,90)
+
+hold(fwd, function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, 1) end, function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, 0) end)
+hold(bwd, function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, -1) end, function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, 0) end)
+hold(left, function() CarFly.dir = Vector3.new(-1, CarFly.dir.Y, CarFly.dir.Z) end, function() CarFly.dir = Vector3.new(0, CarFly.dir.Y, CarFly.dir.Z) end)
+hold(right, function() CarFly.dir = Vector3.new(1, CarFly.dir.Y, CarFly.dir.Z) end, function() CarFly.dir = Vector3.new(0, CarFly.dir.Y, CarFly.dir.Z) end)
+
+-- coluna direita: altitude
+local upBtn = padBtn("▲", UDim2.fromOffset(44,44), UDim2.fromOffset(120,40))
+local dnBtn = padBtn("▼", UDim2.fromOffset(44,44), UDim2.fromOffset(120,90))
+hold(upBtn, function() CarFly.dir = Vector3.new(CarFly.dir.X, 1, CarFly.dir.Z) end, function() CarFly.dir = Vector3.new(CarFly.dir.X, 0, CarFly.dir.Z) end)
+hold(dnBtn, function() CarFly.dir = Vector3.new(CarFly.dir.X, -1, CarFly.dir.Z) end, function() CarFly.dir = Vector3.new(CarFly.dir.X, 0, CarFly.dir.Z) end)
+
+mk("TextLabel", { Position = UDim2.fromOffset(66,140), Size = UDim2.fromOffset(44,44), BackgroundTransparency = 1,
+    Font = Enum.Font.Code, TextSize = 9, TextColor3 = C.Muted, TextWrapped = true,
+    Text = "▲ frente\n◀ ▶ lado\n▲▼ altura" }, pad)
+
+stopBtn.Activated:Connect(function()
+    CarFly.dir, CarFly.spinDir = Vector3.new(), 0
+end)
+
+Hub.module{ id = "carfly", tab = "MOVER", kind = "toggle", name = "Voo de veículo", default = false, on = function(on)
+    CarFly.on = on
+    if not on then
+        stopCarFly()
+        pad.Visible = false
+    elseif not currentSeat() then
+        Hub.notify("voo", "entre num veículo — o pad aparece sozinho", C.Danger)
+    end
+end }
+
+Hub.module{ id = "carfly_speed", tab = "MOVER", kind = "slider", name = "Força do voo", min = 30, max = 250, default = 90,
+    notify = false, on = function(v) FLY_SPEED = v end }
+
+RunService.RenderStepped:Connect(function(dt)
+    if not CarFly.on then return end
+    local s = currentSeat()
+    if not s then
+        if CarFly.bv then stopCarFly() end
+        pad.Visible = false
+        return
+    end
+    local root = s.AssemblyRootPart or s
+    if not CarFly.bv or CarFly.bv.Parent ~= root then
+        stopCarFly()
+        CarFly.bv = Instance.new("BodyVelocity")
+        CarFly.bv.MaxForce = Vector3.new(1e6,1e6,1e6)
+        CarFly.bv.Velocity = Vector3.zero
+        CarFly.bv.Parent = root
+        CarFly.bg = Instance.new("BodyGyro")
+        CarFly.bg.MaxTorque = Vector3.new(1e6,1e6,1e6)
+        CarFly.bg.P = 9000
+        CarFly.bg.CFrame = root.CFrame
+        CarFly.bg.Parent = root
+    end
+    pad.Visible = true
+    CarFly.spin += CarFly.spinDir * dt * 2
+
+    local look = (CAMERA.CFrame.LookVector * Vector3.new(1,0,1)).Unit
+    local side = (CAMERA.CFrame.RightVector * Vector3.new(1,0,1)).Unit
+    CarFly.bv.Velocity = (look * CarFly.dir.Z + side * CarFly.dir.X) * FLY_SPEED
+        + Vector3.new(0, CarFly.dir.Y * FLY_SPEED, 0)
+    CarFly.bg.CFrame = CFrame.new(root.Position, root.Position + look) * CFrame.Angles(0, 0, CarFly.spin)
+end)
+
+-- arraste do pad
+do
+    local dragging, start, origin
+    padBar.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging, start, origin = true, i.Position, pad.Position
+        end
+    end)
+    UIS.InputChanged:Connect(function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+            pad.Position = UDim2.fromOffset(origin.X.Offset + (i.Position.X - start.X), origin.Y.Offset + (i.Position.Y - start.Y))
+        end
+    end)
+    UIS.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+    end)
+end
+
+-- =========================================================
+-- 11. PANIC + CONFIG
+-- =========================================================
+local function panic()
+    for _, m in Hub.modules do
+        if (m.kind == "toggle" or m.kind == nil) and Hub.state[m.id] then Hub.set(m.id, false) end
+        if m._paint then pcall(m._paint) end
+    end
+    stopCarFly(); pad.Visible = false; clearESP()
+    workspace.Gravity = 196
+    Hub.notify("panic", "tudo revertido", C.Danger)
+end
+
+local function saveConfig()
+    if not writefile then Hub.notify("config", "executor sem filesystem", C.Danger) return end
+    local out = {}
+    for _, m in Hub.modules do if m.kind ~= "button" then out[m.id] = Hub.state[m.id] end end
+    pcall(function()
+        if not isfolder("Venice") then makefolder("Venice") end
+        writefile("Venice/cfg.json", HttpService:JSONEncode(out))
+    end)
+    Hub.notify("config", "salvo", C.Good)
+end
+
+local function loadConfig()
+    if not isfile or not readfile then return end
+    local ok, data = pcall(function() return HttpService:JSONDecode(readfile("Venice/cfg.json")) end)
+    if not ok then Hub.notify("config", "nada salvo", C.Danger) return end
+    for id, v in data do if Hub.state[id] ~= nil then Hub.set(id, v) end end
+    for _, m in Hub.modules do if m._paint then pcall(m._paint) end end
+end
+
+Hub.module{ id = "save", tab = "CFG", kind = "button", name = "Salvar config", on = saveConfig }
+Hub.module{ id = "load", tab = "CFG", kind = "button", name = "Carregar config", on = loadConfig }
+Hub.module{ id = "panic", tab = "CFG", kind = "button", name = "PANIC", on = panic }
+
+-- =========================================================
+-- 12. BOOT
+-- =========================================================
+for _, t in { "MOVER", "VISUAL", "MUNDO", "CFG" } do Hub.tab(t) end
+
+LP.CharacterAdded:Connect(function(ch)
+    ch:WaitForChild("Humanoid")
+    task.wait(.4)
+    local h = ch:FindFirstChildOfClass("Humanoid")
+    if h then h.WalkSpeed = Hub.state.speed or 16; h.JumpPower = Hub.state.jump or 50 end
+    if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = Hub.state.fov or 70 end
+end)
+
+local fab = mk("TextButton", { AnchorPoint = Vector2.new(1,1), Position = UDim2.new(1,-14,1,-14), Size = UDim2.fromOffset(52,52),
+    BackgroundColor3 = C.Surface, Text = "V", TextSize = 20, Font = Enum.Font.GothamBold, TextColor3 = C.Accent, ZIndex = 150 }, gui)
+corner(fab, UDim.new(1,0)); stroke(fab, C.Accent)
+fab.Activated:Connect(function() root.Visible = not root.Visible end)
+closeBtn.Activated:Connect(function() root.Visible = false end)
+
+UIS.InputBegan:Connect(function(i, gp)
+    if gp then return end
+    if i.KeyCode == Enum.KeyCode.End then panic() end
+end)
+
+do
+    local dragging, start, origin
+    bar.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging, start, origin = true, i.Position, root.Position
+        end
+    end)
+    UIS.InputChanged:Connect(function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+            root.Position = UDim2.fromOffset(origin.X.Offset + (i.Position.X - start.X), origin.Y.Offset + (i.Position.Y - start.Y))
+        end
+    end)
+    UIS.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+    end)
+end
+
+Hub.notify("venice", "carregado · botão V", C.Good)
