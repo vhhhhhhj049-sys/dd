@@ -1,8 +1,8 @@
 --!strict
 -- =========================================================
---  VENICE / UNIVERSAL  v1.2.0
---  Menu de executor. Independente de jogo. Mobile-first.
---  Fab abre  ·  END panic  ·  Pad de voo: segure os botões
+--  VENICE / UNIVERSAL  v1.2.1
+--  ABRIR: botão V no canto inferior direito (arrastável)
+--  PANIC: tecla END
 -- =========================================================
 
 local Players, Tween, UIS = game:GetService("Players"), game:GetService("TweenService"), game:GetService("UserInputService")
@@ -16,9 +16,6 @@ local C = {
     Accent = Color3.fromRGB(64,196,255), Danger = Color3.fromRGB(255,92,92), Good = Color3.fromRGB(80,220,150),
 }
 
--- ---------------------------------------------------------
--- 1. PARENT SEGURO
--- ---------------------------------------------------------
 local function uiParent()
     if gethui then
         local ok, h = pcall(gethui)
@@ -44,11 +41,11 @@ local function corner(p, r) mk("UICorner", { CornerRadius = r or UDim.new(0,8) }
 local function stroke(p, c) mk("UIStroke", { Color = c or C.Stroke, Thickness = 1 }, p) end
 local function tw(o, t, p) Tween:Create(o, TweenInfo.new(t, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), p):Play() end
 
-local gui = mk("ScreenGui", { Name = "VeniceUniversal", ResetOnSpawn = false, DisplayOrder = 150, IgnoreGuiInset = true }, uiParent())
+local gui = mk("ScreenGui", { Name = "VeniceUniversal", ResetOnSpawn = false, DisplayOrder = 999999, IgnoreGuiInset = true }, uiParent())
 mk("UIScale", { Scale = 1 }, gui)
 
 -- ---------------------------------------------------------
--- 2. HUB
+-- HUB
 -- ---------------------------------------------------------
 local Hub = { modules = {}, state = {}, tabs = {} }
 _G.Venice = Hub
@@ -92,7 +89,7 @@ end
 function Hub.toggle(id) Hub.set(id, not Hub.state[id]) end
 
 -- ---------------------------------------------------------
--- 3. JANELA
+-- JANELA
 -- ---------------------------------------------------------
 local root = mk("Frame", { AnchorPoint = Vector2.new(.5,.5), Position = UDim2.fromScale(.5,.5),
     Size = UDim2.fromOffset(340, 460), BackgroundColor3 = C.Bg, Visible = false, ZIndex = 100 }, gui)
@@ -119,7 +116,7 @@ local body = mk("Frame", { Position = UDim2.fromOffset(112,46), Size = UDim2.new
 mk("UIPadding", { PaddingTop = UDim.new(0,10), PaddingLeft = UDim.new(0,10), PaddingRight = UDim.new(0,10) }, body)
 
 -- ---------------------------------------------------------
--- 4. COMPONENTES
+-- COMPONENTES
 -- ---------------------------------------------------------
 local function row(parent, h)
     local r = mk("Frame", { Size = UDim2.new(1,0,0,h or 34), BackgroundColor3 = C.Raised, BackgroundTransparency = 1 }, parent)
@@ -223,7 +220,7 @@ local function dropdownRow(parent, def)
 end
 
 -- ---------------------------------------------------------
--- 5. ABAS
+-- ABAS
 -- ---------------------------------------------------------
 local current
 local function openTab(tab)
@@ -261,7 +258,7 @@ function Hub.tab(name)
 end
 
 -- =========================================================
--- 6. MÓDULOS BASE
+-- MÓDULOS BASE
 -- =========================================================
 local function humanoid()
     local ch = LP.Character
@@ -299,7 +296,6 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
--- ESP simples (chams + nome)
 local espCache = {}
 local function clearESP()
     for _, o in espCache do pcall(function() o:Destroy() end) end
@@ -405,7 +401,7 @@ Hub.module{ id = "antiafk", tab = "MUNDO", kind = "toggle", name = "Anti-AFK", d
 end }
 
 -- =========================================================
--- 7. ESP v2
+-- ESP v2
 -- =========================================================
 local espGui = mk("ScreenGui", { Name = "VeniceESP", ResetOnSpawn = false, DisplayOrder = 90, IgnoreGuiInset = true }, gui.Parent)
 local CAMERA = workspace.CurrentCamera
@@ -594,7 +590,7 @@ RunService.RenderStepped:Connect(function()
 end)
 
 -- =========================================================
--- 8. PACOTE
+-- PACOTE
 -- =========================================================
 Hub.module{ id = "freecam", tab = "VISUAL", kind = "toggle", name = "Câmera livre", default = false, on = function(on)
     CAMERA.CameraType = on and Enum.CameraType.Scriptable or Enum.CameraType.Custom
@@ -734,7 +730,7 @@ end)
 Hub.module{ id = "wm", tab = "CFG", kind = "toggle", name = "Watermark", default = true }
 
 -- =========================================================
--- 9. VEÍCULO — turbo
+-- VEÍCULO
 -- =========================================================
 local function currentSeat()
     local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
@@ -765,7 +761,7 @@ Hub.module{ id = "car_boost", tab = "MOVER", kind = "button", name = "Impulso", 
 end }
 
 -- =========================================================
--- 10. VOO DE VEÍCULO + PAD DE VOLANTE
+-- VOO DE VEÍCULO + PAD
 -- =========================================================
 local CarFly = { on = false, bv = nil, bg = nil, dir = Vector3.new(), spin = 0, spinDir = 0 }
 local FLY_SPEED = 90
@@ -776,7 +772,6 @@ local function stopCarFly()
     CarFly.dir, CarFly.spinDir, CarFly.spin = Vector3.new(), 0, 0
 end
 
--- pad
 local pad = mk("Frame", { AnchorPoint = Vector2.new(1,1), Position = UDim2.new(1,-14,1,-78),
     Size = UDim2.fromOffset(176,214), BackgroundColor3 = C.Bg, Visible = false, ZIndex = 120 }, gui)
 corner(pad); stroke(pad, C.Accent)
@@ -786,12 +781,10 @@ corner(padBar)
 mk("TextLabel", { Position = UDim2.fromOffset(10,0), Size = UDim2.fromOffset(140,32), BackgroundTransparency = 1,
     Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = C.Accent, TextXAlignment = Enum.TextXAlignment.Left,
     Text = "VOO DE VEÍCULO", ZIndex = 122 }, padBar)
-mk("TextLabel", { AnchorPoint = Vector2.new(1,.5), Position = UDim2.new(1,-8,.5,0), Size = UDim2.fromOffset(16,32),
-    BackgroundTransparency = 1, Font = Enum.Font.Code, TextSize = 12, TextColor3 = C.Muted, Text = "⣿", ZIndex = 122 }, padBar)
 
-local function padBtn(text, size, pos, z)
-    local b = mk("TextButton", { Size = size, Position = pos, BackgroundColor3 = C.Raised,
-        Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.Text, Text = text, ZIndex = z or 122 }, pad)
+local function padBtn(text, pos)
+    local b = mk("TextButton", { Size = UDim2.fromOffset(44,44), Position = pos, BackgroundColor3 = C.Raised,
+        Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = C.Text, Text = text, ZIndex = 122 }, pad)
     corner(b, UDim.new(0,6)); stroke(b)
     return b
 end
@@ -811,44 +804,45 @@ local function hold(btn, down, up)
     end)
 end
 
--- coluna esquerda: girar
-local rotL = padBtn("⟲", UDim2.fromOffset(44,44), UDim2.fromOffset(12,40))
-local rotR = padBtn("⟳", UDim2.fromOffset(44,44), UDim2.fromOffset(12,90))
+-- grade 3x3: colunas x = 12 / 66 / 120, linhas y = 40 / 90 / 140
+local rotL   = padBtn("⟲", UDim2.fromOffset(12,40))
+local rotR   = padBtn("⟳", UDim2.fromOffset(120,40))
+local upBtn  = padBtn("▲", UDim2.fromOffset(12,140))
+local dnBtn  = padBtn("▼", UDim2.fromOffset(120,140))
+local fwd    = padBtn("▲", UDim2.fromOffset(66,40))
+local stopB  = padBtn("■", UDim2.fromOffset(66,90))
+local bwd    = padBtn("▼", UDim2.fromOffset(66,140))
+local leftB  = padBtn("◀", UDim2.fromOffset(12,90))
+local rightB = padBtn("▶", UDim2.fromOffset(120,90))
+
+local function axis(x, y, z)
+    hold(x, function() CarFly.dir = Vector3.new(1, CarFly.dir.Y, CarFly.dir.Z) end,
+             function() CarFly.dir = Vector3.new(0, CarFly.dir.Y, CarFly.dir.Z) end)
+end
+hold(fwd,    function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, 1) end,
+             function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, 0) end)
+hold(bwd,    function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, -1) end,
+             function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, 0) end)
+hold(leftB,  function() CarFly.dir = Vector3.new(-1, CarFly.dir.Y, CarFly.dir.Z) end,
+             function() CarFly.dir = Vector3.new(0, CarFly.dir.Y, CarFly.dir.Z) end)
+hold(rightB, function() CarFly.dir = Vector3.new(1, CarFly.dir.Y, CarFly.dir.Z) end,
+             function() CarFly.dir = Vector3.new(0, CarFly.dir.Y, CarFly.dir.Z) end)
+hold(upBtn,  function() CarFly.dir = Vector3.new(CarFly.dir.X, 1, CarFly.dir.Z) end,
+             function() CarFly.dir = Vector3.new(CarFly.dir.X, 0, CarFly.dir.Z) end)
+hold(dnBtn,  function() CarFly.dir = Vector3.new(CarFly.dir.X, -1, CarFly.dir.Z) end,
+             function() CarFly.dir = Vector3.new(CarFly.dir.X, 0, CarFly.dir.Z) end)
 hold(rotL, function() CarFly.spinDir = -1 end, function() CarFly.spinDir = 0 end)
 hold(rotR, function() CarFly.spinDir = 1 end, function() CarFly.spinDir = 0 end)
+stopB.Activated:Connect(function() CarFly.dir, CarFly.spinDir = Vector3.new(), 0 end)
 
--- centro: direção
-local fwd = padBtn("▲", UDim2.fromOffset(44,44), UDim2.fromOffset(66,40))
-local bwd = padBtn("▼", UDim2.fromOffset(44,44), UDim2.fromOffset(66,90))
-local left = padBtn("◀", UDim2.fromOffset(44,44), UDim2.fromOffset(66,140))
-local right = padBtn("▶", UDim2.fromOffset(44,44), UDim2.fromOffset(66,190))
-local stopBtn = padBtn("■", UDim2.fromOffset(44,44), UDim2.fromOffset(66,40))
-stopBtn.Position = UDim2.fromOffset(66,90)
-
-hold(fwd, function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, 1) end, function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, 0) end)
-hold(bwd, function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, -1) end, function() CarFly.dir = Vector3.new(CarFly.dir.X, CarFly.dir.Y, 0) end)
-hold(left, function() CarFly.dir = Vector3.new(-1, CarFly.dir.Y, CarFly.dir.Z) end, function() CarFly.dir = Vector3.new(0, CarFly.dir.Y, CarFly.dir.Z) end)
-hold(right, function() CarFly.dir = Vector3.new(1, CarFly.dir.Y, CarFly.dir.Z) end, function() CarFly.dir = Vector3.new(0, CarFly.dir.Y, CarFly.dir.Z) end)
-
--- coluna direita: altitude
-local upBtn = padBtn("▲", UDim2.fromOffset(44,44), UDim2.fromOffset(120,40))
-local dnBtn = padBtn("▼", UDim2.fromOffset(44,44), UDim2.fromOffset(120,90))
-hold(upBtn, function() CarFly.dir = Vector3.new(CarFly.dir.X, 1, CarFly.dir.Z) end, function() CarFly.dir = Vector3.new(CarFly.dir.X, 0, CarFly.dir.Z) end)
-hold(dnBtn, function() CarFly.dir = Vector3.new(CarFly.dir.X, -1, CarFly.dir.Z) end, function() CarFly.dir = Vector3.new(CarFly.dir.X, 0, CarFly.dir.Z) end)
-
-mk("TextLabel", { Position = UDim2.fromOffset(66,140), Size = UDim2.fromOffset(44,44), BackgroundTransparency = 1,
-    Font = Enum.Font.Code, TextSize = 9, TextColor3 = C.Muted, TextWrapped = true,
-    Text = "▲ frente\n◀ ▶ lado\n▲▼ altura" }, pad)
-
-stopBtn.Activated:Connect(function()
-    CarFly.dir, CarFly.spinDir = Vector3.new(), 0
-end)
+mk("TextLabel", { Position = UDim2.fromOffset(12,188), Size = UDim2.fromOffset(152,20), BackgroundTransparency = 1,
+    Font = Enum.Font.Code, TextSize = 9, TextColor3 = C.Muted,
+    Text = "⟲⟳ giro   ◀▶ lado   ▲▼ altura" }, pad)
 
 Hub.module{ id = "carfly", tab = "MOVER", kind = "toggle", name = "Voo de veículo", default = false, on = function(on)
     CarFly.on = on
     if not on then
-        stopCarFly()
-        pad.Visible = false
+        stopCarFly(); pad.Visible = false
     elseif not currentSeat() then
         Hub.notify("voo", "entre num veículo — o pad aparece sozinho", C.Danger)
     end
@@ -881,14 +875,17 @@ RunService.RenderStepped:Connect(function(dt)
     pad.Visible = true
     CarFly.spin += CarFly.spinDir * dt * 2
 
-    local look = (CAMERA.CFrame.LookVector * Vector3.new(1,0,1)).Unit
-    local side = (CAMERA.CFrame.RightVector * Vector3.new(1,0,1)).Unit
+    local flat = CAMERA.CFrame.LookVector * Vector3.new(1,0,1)
+    if flat.Magnitude < .05 then flat = Vector3.new(0,0,-1) end
+    local sideFlat = CAMERA.CFrame.RightVector * Vector3.new(1,0,1)
+    if sideFlat.Magnitude < .05 then sideFlat = Vector3.new(1,0,0) end
+    local look, side = flat.Unit, sideFlat.Unit
+
     CarFly.bv.Velocity = (look * CarFly.dir.Z + side * CarFly.dir.X) * FLY_SPEED
         + Vector3.new(0, CarFly.dir.Y * FLY_SPEED, 0)
     CarFly.bg.CFrame = CFrame.new(root.Position, root.Position + look) * CFrame.Angles(0, 0, CarFly.spin)
 end)
 
--- arraste do pad
 do
     local dragging, start, origin
     padBar.InputBegan:Connect(function(i)
@@ -907,7 +904,7 @@ do
 end
 
 -- =========================================================
--- 11. PANIC + CONFIG
+-- PANIC + CONFIG
 -- =========================================================
 local function panic()
     for _, m in Hub.modules do
@@ -943,7 +940,7 @@ Hub.module{ id = "load", tab = "CFG", kind = "button", name = "Carregar config",
 Hub.module{ id = "panic", tab = "CFG", kind = "button", name = "PANIC", on = panic }
 
 -- =========================================================
--- 12. BOOT
+-- BOOT
 -- =========================================================
 for _, t in { "MOVER", "VISUAL", "MUNDO", "CFG" } do Hub.tab(t) end
 
@@ -955,10 +952,35 @@ LP.CharacterAdded:Connect(function(ch)
     if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = Hub.state.fov or 70 end
 end)
 
-local fab = mk("TextButton", { AnchorPoint = Vector2.new(1,1), Position = UDim2.new(1,-14,1,-14), Size = UDim2.fromOffset(52,52),
-    BackgroundColor3 = C.Surface, Text = "V", TextSize = 20, Font = Enum.Font.GothamBold, TextColor3 = C.Accent, ZIndex = 150 }, gui)
+-- botão de abertura (arrastável)
+local fab = mk("TextButton", { AnchorPoint = Vector2.new(1,1), Position = UDim2.new(1,-14,1,-14), Size = UDim2.fromOffset(58,58),
+    BackgroundColor3 = C.Surface, Text = "V", TextSize = 22, Font = Enum.Font.GothamBold, TextColor3 = C.Accent, ZIndex = 200 }, gui)
 corner(fab, UDim.new(1,0)); stroke(fab, C.Accent)
-fab.Activated:Connect(function() root.Visible = not root.Visible end)
+
+do
+    local moved, start, origin
+    fab.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            moved, start, origin = false, i.Position, fab.Position
+        end
+    end)
+    UIS.InputChanged:Connect(function(i)
+        if start and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+            local d = (i.Position - start).Magnitude
+            if d > 8 then
+                moved = true
+                fab.Position = UDim2.fromOffset(origin.X.Offset + (i.Position.X - start.X), origin.Y.Offset + (i.Position.Y - start.Y))
+            end
+        end
+    end)
+    UIS.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            if start and not moved then root.Visible = not root.Visible end
+            start = nil
+        end
+    end)
+end
+
 closeBtn.Activated:Connect(function() root.Visible = false end)
 
 UIS.InputBegan:Connect(function(i, gp)
@@ -983,4 +1005,4 @@ do
     end)
 end
 
-Hub.notify("venice", "carregado · botão V", C.Good)
+Hub.notify("venice", "toque no V do canto para abrir", C.Good)
